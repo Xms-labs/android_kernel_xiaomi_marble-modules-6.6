@@ -514,6 +514,8 @@ struct goodix_ts_core {
 	struct platform_device *pdev;
 	struct goodix_fw_version fw_version;
 	struct goodix_ic_info ic_info;
+	/* chip runs firmware made for another panel, don't touch it */
+	bool keep_ic_fw;
 	struct goodix_bus_interface *bus;
 	struct goodix_ts_board_data board_data;
 	struct goodix_ts_hw_ops *hw_ops;

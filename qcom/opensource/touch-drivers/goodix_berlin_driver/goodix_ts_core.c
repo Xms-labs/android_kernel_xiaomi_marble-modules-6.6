@@ -2317,6 +2317,12 @@ static int goodix_send_ic_config(struct goodix_ts_core *cd, int type)
 		return -EINVAL;
 	}
 
+	if (cd->keep_ic_fw) {
+		ts_info("unknown panel, keep config id 0x%x",
+			cd->ic_info.version.config_id);
+		return 0;
+	}
+
 	config_id = goodix_get_file_config_id(cfg->data);
 	if (cd->ic_info.version.config_id == config_id) {
 		ts_info("config id is equal 0x%x, skiped", config_id);

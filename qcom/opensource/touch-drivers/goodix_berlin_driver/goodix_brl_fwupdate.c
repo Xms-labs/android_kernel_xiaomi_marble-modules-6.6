@@ -932,6 +932,29 @@ static int goodix_update_finish(struct fw_update_ctrl *fwu_ctrl)
 	return -EINVAL;
 }
 
+/*
+ * Replacement panels use the same chip and product id but come with their own
+ * firmware and config. Only a chip that already runs our config is known to
+ * sit on a panel our firmware is made for.
+ */
+static bool goodix_fw_is_known_panel(struct fw_update_ctrl *fwu_ctrl)
+{
+	u32 config_id_reg = fwu_ctrl->update_info->config_id_reg;
+	u32 file_cfg_id;
+	u32 ic_cfg_id = 0;
+
+	if (!fwu_ctrl->ic_config || fwu_ctrl->ic_config->len <= 0)
+		return false;
+
+	file_cfg_id = goodix_get_file_config_id(fwu_ctrl->ic_config->data);
+	if (goodix_reg_read(config_id_reg, (u8 *)&ic_cfg_id,
+			    sizeof(ic_cfg_id)))
+		return false;
+
+	ts_info("ic_cfg_id:0x%x, file_cfg_id:0x%x", ic_cfg_id, file_cfg_id);
+	return ic_cfg_id == file_cfg_id;
+}
+
 /**
  * goodix_fw_update_proc - firmware update process, the entry of
  *  firmware update flow
@@ -945,12 +968,25 @@ static int goodix_fw_update_proc(struct fw_update_ctrl *fwu_ctrl)
 	int retry1 = FW_UPDATE_RETRY;
 	int ret = 0;
 
+	fwu_ctrl->core_data->keep_ic_fw = false;
+
 	ret = goodix_parse_firmware(&fwu_ctrl->fw_data);
 	if (ret < 0)
 		return ret;
 
 	if (!(fwu_ctrl->mode & UPDATE_MODE_FORCE)) {
 		ret = goodix_fw_version_compare(fwu_ctrl);
+		if (ret == COMPARE_EQUAL) {
+			ts_info("no need to upgrade");
+			return 0;
+		}
+		if (ret < 0 || ret == COMPARE_PIDMISMATCH ||
+		    (ret == COMPARE_FW_NOTEQUAL &&
+		     !goodix_fw_is_known_panel(fwu_ctrl))) {
+			ts_info("unknown panel, keep its firmware and config");
+			fwu_ctrl->core_data->keep_ic_fw = true;
+			return 0;
+		}
 		ts_info("need to upgrade");
 	}
 
