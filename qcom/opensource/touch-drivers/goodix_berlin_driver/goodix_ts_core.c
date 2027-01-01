@@ -1126,10 +1126,14 @@ static int goodix_parse_dt(struct device_node *node,
 		gpio_b = gpio_get_value(board_data->panel_id_gpio_b);
 		ts_info("gpio_a=%d, gpio_b=%d\n", gpio_a, gpio_b);
 
-		/* not at least one GPIO down? unsupported panel */
+		/*
+		 * Replacement panels may leave both GPIOs up, treat them as
+		 * panel A. Their own firmware is kept, see keep_ic_fw.
+		 */
 		if (gpio_a && gpio_b)
-			return -ENOTSUPP;
-		else if (!gpio_a) {
+			ts_info("unknown panel id, use panel A");
+
+		if (!gpio_a || gpio_b) {
 			firmware_property = GOODIX_FW_PROPERTY_A;
 			config_property = GOODIX_CFG_PROPERTY_A;
 		} else if (!gpio_b) {
