@@ -2349,6 +2349,11 @@ static int goodix_later_init_thread(void *data)
 	/* step 1: read version */
 	ret = cd->hw_ops->read_version(cd, &cd->fw_version);
 	if (ret < 0) {
+		ts_err("failed to get version info, reset and retry");
+		hw_ops->reset(cd, GOODIX_NORMAL_RESET_DELAY_MS);
+		ret = cd->hw_ops->read_version(cd, &cd->fw_version);
+	}
+	if (ret < 0) {
 		ts_err("failed to get version info, try to upgrade");
 		update_flag |= UPDATE_MODE_FORCE;
 		goto upgrade;

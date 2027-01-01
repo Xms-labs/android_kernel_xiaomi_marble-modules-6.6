@@ -717,6 +717,7 @@ exit:
  *	GOODIX_EVERSION  patch ID compare failed,
  *	in this case the sensorID is valid.
  */
+#define GOODIX_VERSION_RETRY	5
 static int brl_read_version(struct goodix_ts_core *cd,
 			struct goodix_fw_version *version)
 {
@@ -731,12 +732,20 @@ static int brl_read_version(struct goodix_ts_core *cd,
 	else
 		fw_addr = FW_VERSION_INFO_ADDR;
 
-	for (i = 0; i < 2; i++) {
+	for (i = 0; i < GOODIX_VERSION_RETRY; i++) {
 		ret = hw_ops->read(cd, fw_addr, buf, sizeof(buf));
 		if (ret) {
 			ts_info("read fw version: %d, retry %d", ret, i);
 			ret = -GOODIX_EBUS;
 			usleep_range(5000, 5100);
+			continue;
+		}
+
+		/* all zero data passes the checksum but is never valid */
+		if (!memchr_inv(buf, 0, sizeof(buf))) {
+			ts_info("invalid fw version: all zero, retry %d", i);
+			ret = -GOODIX_ECHECKSUM;
+			usleep_range(10000, 11000);
 			continue;
 		}
 
