@@ -1170,7 +1170,8 @@ static int goodix_touch_handler(struct goodix_ts_core *cd,
 	touch_num = buffer[2] & 0x0F;
 
 	if (touch_num > GOODIX_MAX_TOUCH) {
-		ts_debug("invalid touch num %d", touch_num);
+		ts_err_ratelimited("invalid touch num %d", touch_num);
+		hw_ops->after_event_handler(cd);
 		return -EINVAL;
 	}
 
@@ -1180,7 +1181,8 @@ static int goodix_touch_handler(struct goodix_ts_core *cd,
 				&buffer[pre_buf_len],
 				(touch_num - 2) * BYTES_PER_POINT);
 		if (ret) {
-			ts_debug("failed get touch data");
+			ts_err_ratelimited("failed get touch data, %d", ret);
+			hw_ops->after_event_handler(cd);
 			return ret;
 		}
 	}
@@ -1247,34 +1249,58 @@ static int goodix_touch_handler(struct goodix_ts_core *cd,
 	return 0;
 }
 
+#define IRQ_EVENT_READ_RETRY		3
+
+/*
+ * The first read after the chip has been idle may return empty or stale
+ * data on some replacement panels, so read again before giving up.
+ */
+static int brl_read_event_head(struct goodix_ts_core *cd, u8 *buf, int len)
+{
+	struct goodix_ic_info_misc *misc = &cd->ic_info.misc;
+	int ret = -EINVAL;
+	int i;
+
+	for (i = 0; i < IRQ_EVENT_READ_RETRY; i++) {
+		if (i)
+			usleep_range(500, 600);
+
+		ret = cd->hw_ops->read(cd, misc->touch_data_addr, buf, len);
+		if (ret)
+			continue;
+
+		if (buf[0] == 0x00 || checksum_cmp(buf, IRQ_EVENT_HEAD_LEN,
+						   CHECKSUM_MODE_U8_LE)) {
+			ret = -EINVAL;
+			continue;
+		}
+
+		if (i)
+			ts_err_ratelimited("event head valid after %d retry", i);
+		return 0;
+	}
+
+	ts_err_ratelimited("no valid event head, ret %d [%*ph]",
+			   ret, IRQ_EVENT_HEAD_LEN, buf);
+	return ret;
+}
+
 static int brl_event_handler(struct goodix_ts_core *cd,
 			 struct goodix_ts_event *ts_event)
 {
 	struct goodix_ts_hw_ops *hw_ops = cd->hw_ops;
-	struct goodix_ic_info_misc *misc = &cd->ic_info.misc;
 	int pre_read_len;
-	u8 pre_buf[32];
+	u8 pre_buf[32] = {0};
 	u8 event_status;
 	int ret;
 
 	pre_read_len = IRQ_EVENT_HEAD_LEN +
 		BYTES_PER_POINT * 2 + COOR_DATA_CHECKSUM_SIZE;
-	ret = hw_ops->read(cd, misc->touch_data_addr,
-			   pre_buf, pre_read_len);
+	ret = brl_read_event_head(cd, pre_buf, pre_read_len);
 	if (ret) {
-		ts_debug("failed get event head data");
+		/* release the event anyway, else the chip may wait forever */
+		hw_ops->after_event_handler(cd);
 		return ret;
-	}
-
-	if (pre_buf[0] == 0x00) {
-		ts_debug("invalid touch head");
-		return -EINVAL;
-	}
-
-	if (checksum_cmp(pre_buf, IRQ_EVENT_HEAD_LEN, CHECKSUM_MODE_U8_LE)) {
-		ts_debug("touch head checksum err[%*ph]",
-				IRQ_EVENT_HEAD_LEN, pre_buf);
-		return -EINVAL;
 	}
 
 	event_status = pre_buf[0];

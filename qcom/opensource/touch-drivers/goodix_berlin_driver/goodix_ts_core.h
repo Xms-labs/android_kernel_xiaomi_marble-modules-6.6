@@ -689,6 +689,8 @@ extern bool debug_log_flag;
 		pr_info("[GTP-INF][%s:%d] "fmt"\n", __func__, __LINE__, ##arg)
 #define	ts_err(fmt, arg...) \
 		pr_err("[GTP-ERR][%s:%d] "fmt"\n", __func__, __LINE__, ##arg)
+#define	ts_err_ratelimited(fmt, arg...) \
+		pr_err_ratelimited("[GTP-ERR][%s:%d] "fmt"\n", __func__, __LINE__, ##arg)
 #define ts_debug(fmt, arg...) \
 		{if (debug_log_flag) \
 		pr_info("[GTP-DBG][%s:%d] "fmt"\n", __func__, __LINE__, ##arg);}
